@@ -17,6 +17,10 @@ enum TaskFormatter {
         ByteCountFormatter.string(fromByteCount: Int64(value), countStyle: .binary) + "/s"
     }
 
+    static func megabytesPerSecond(_ value: Double) -> String {
+        String(format: "%.1f MB/s", value / 1_048_576)
+    }
+
     static func gigabytes(_ bytes: UInt64) -> String {
         String(format: "%.1f GB", Double(bytes) / 1_073_741_824)
     }

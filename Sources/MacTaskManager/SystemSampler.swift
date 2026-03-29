@@ -17,6 +17,7 @@ actor SystemSampler {
     private var previousProcessNetworkBytesByPID: [Int32: (received: UInt64, sent: UInt64)] = [:]
     private var previousHostCPUTicks: host_cpu_load_info_data_t?
     private var previousSystemNetworkTotals: (received: UInt64, sent: UInt64)?
+    private var previousDiskMegabytesTransferred: Double?
     private var previousSampleDate: Date?
     private var visualCacheByPID: [Int32: CachedVisualInfo] = [:]
     private var hardwareSummary: HardwareSummary?
@@ -87,6 +88,7 @@ actor SystemSampler {
         let currentNetworkTotals = fetchSystemNetworkTotals()
         let previousTotals = previousSystemNetworkTotals ?? currentNetworkTotals
         previousSystemNetworkTotals = currentNetworkTotals
+        let diskSnapshot = fetchDiskSnapshot(elapsed: elapsed)
         let hardware = hardwareSummary ?? loadHardwareSummary()
         hardwareSummary = hardware
 
@@ -97,10 +99,14 @@ actor SystemSampler {
             availableMemoryBytes: memory.available,
             wiredMemoryBytes: memory.wired,
             compressedMemoryBytes: memory.compressed,
+            swapUsedBytes: memory.swapUsed,
+            swapTotalBytes: memory.swapTotal,
             bytesReceivedPerSecond: Double(currentNetworkTotals.received &- previousTotals.received) / elapsed,
             bytesSentPerSecond: Double(currentNetworkTotals.sent &- previousTotals.sent) / elapsed,
             totalBytesReceived: currentNetworkTotals.received,
             totalBytesSent: currentNetworkTotals.sent,
+            diskBytesPerSecond: diskSnapshot.bytesPerSecond,
+            totalDiskBytesTransferred: diskSnapshot.totalBytesTransferred,
             processCount: processes.count,
             threadCount: processes.reduce(0) { $0 + $1.threadCount },
             logicalProcessorCount: hardware.logicalProcessorCount,
@@ -256,13 +262,16 @@ actor SystemSampler {
         let compressed = UInt64(stats.compressor_page_count) * pageSize64
         let available = free + inactive
         let used = totalMemory > available ? totalMemory - available : 0
+        let swap = fetchSwapUsage()
 
         return MemoryUsage(
             used: used,
             total: totalMemory,
             available: available,
             wired: wired,
-            compressed: compressed
+            compressed: compressed,
+            swapUsed: swap.used,
+            swapTotal: swap.total
         )
     }
 
@@ -291,6 +300,61 @@ actor SystemSampler {
         }
 
         return (bytesReceived, bytesSent)
+    }
+
+    private func fetchDiskSnapshot(elapsed: TimeInterval) -> DiskSnapshot {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/sbin/iostat")
+        process.arguments = ["-Id", "-c", "1"]
+
+        let outputPipe = Pipe()
+        process.standardOutput = outputPipe
+        process.standardError = Pipe()
+
+        do {
+            try process.run()
+            process.waitUntilExit()
+            let data = outputPipe.fileHandleForReading.readDataToEndOfFile()
+            let totalMegabytes = parseDiskMegabytes(from: data)
+            let previous = previousDiskMegabytesTransferred ?? totalMegabytes
+            previousDiskMegabytesTransferred = totalMegabytes
+            let deltaMegabytes = max(totalMegabytes - previous, 0)
+            return DiskSnapshot(
+                bytesPerSecond: (deltaMegabytes * 1_048_576) / elapsed,
+                totalBytesTransferred: UInt64(totalMegabytes * 1_048_576)
+            )
+        } catch {
+            return DiskSnapshot(bytesPerSecond: 0, totalBytesTransferred: 0)
+        }
+    }
+
+    private func parseDiskMegabytes(from data: Data) -> Double {
+        guard let raw = String(data: data, encoding: .utf8) else { return 0 }
+        let lines = raw
+            .split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { $0.isEmpty == false }
+        guard let valuesLine = lines.last else { return 0 }
+
+        let tokens = valuesLine.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard tokens.count >= 3 else { return 0 }
+
+        var totalMegabytes: Double = 0
+        var index = 2
+        while index < tokens.count {
+            totalMegabytes += Double(tokens[index]) ?? 0
+            index += 3
+        }
+        return totalMegabytes
+    }
+
+    private func fetchSwapUsage() -> SwapUsage {
+        var usage = xsw_usage()
+        var size = MemoryLayout<xsw_usage>.size
+        guard sysctlbyname("vm.swapusage", &usage, &size, nil, 0) == 0 else {
+            return SwapUsage(used: 0, total: 0)
+        }
+        return SwapUsage(used: usage.xsu_used, total: usage.xsu_total)
     }
 
     private func loadHardwareSummary() -> HardwareSummary {
@@ -357,6 +421,8 @@ private struct MemoryUsage {
     let available: UInt64
     let wired: UInt64
     let compressed: UInt64
+    let swapUsed: UInt64
+    let swapTotal: UInt64
 }
 
 private struct HardwareSummary {
@@ -364,4 +430,14 @@ private struct HardwareSummary {
     let logicalProcessorCount: Int
     let physicalProcessorCount: Int
     let cpuBaseFrequencyHz: UInt64?
+}
+
+private struct DiskSnapshot {
+    let bytesPerSecond: Double
+    let totalBytesTransferred: UInt64
+}
+
+private struct SwapUsage {
+    let used: UInt64
+    let total: UInt64
 }

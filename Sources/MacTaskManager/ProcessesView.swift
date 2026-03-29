@@ -56,6 +56,12 @@ struct ProcessesView: View {
                 detail: "Most active network process",
                 tint: .orange
             )
+            summaryCard(
+                title: "Highest Usage App",
+                value: monitor.hottestProcess.map { "\($0.name) • \(TaskFormatter.cpu($0.cpuPercent)) / \(TaskFormatter.bytes($0.memoryBytes))" } ?? "No data",
+                detail: "The most demanding process right now",
+                tint: .purple
+            )
         }
     }
 

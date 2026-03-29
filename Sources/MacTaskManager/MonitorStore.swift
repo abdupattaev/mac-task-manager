@@ -24,6 +24,7 @@ final class MonitorStore: ObservableObject {
     @Published var networkReceiveHistory: [MetricPoint] = []
     @Published var networkSendHistory: [MetricPoint] = []
     @Published var networkCombinedHistory: [MetricPoint] = []
+    @Published var diskHistory: [MetricPoint] = []
 
     private let sampler = SystemSampler()
     private var refreshTask: Task<Void, Never>?
@@ -72,6 +73,12 @@ final class MonitorStore: ObservableObject {
 
     var topNetworkProcess: ProcessSnapshot? {
         filteredProcesses.max(by: { $0.networkActivityPerSecond < $1.networkActivityPerSecond })
+    }
+
+    var hottestProcess: ProcessSnapshot? {
+        filteredProcesses.max { lhs, rhs in
+            heatScore(for: lhs) < heatScore(for: rhs)
+        }
     }
 
     func startSampling() {
@@ -126,6 +133,11 @@ final class MonitorStore: ObservableObject {
             to: &networkCombinedHistory,
             limit: historyLimit
         )
+        append(
+            MetricPoint(timestamp: timestamp, value: snapshot.diskBytesPerSecond),
+            to: &diskHistory,
+            limit: historyLimit
+        )
     }
 
     private func append(_ point: MetricPoint, to history: inout [MetricPoint], limit: Int) {
@@ -133,5 +145,12 @@ final class MonitorStore: ObservableObject {
         if history.count > limit {
             history.removeFirst(history.count - limit)
         }
+    }
+
+    private func heatScore(for process: ProcessSnapshot) -> Double {
+        let memoryShare = performance.totalMemoryBytes > 0
+            ? Double(process.memoryBytes) / Double(performance.totalMemoryBytes) * 100
+            : 0
+        return max(process.cpuPercent, memoryShare)
     }
 }

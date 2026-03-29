@@ -29,10 +29,14 @@ struct PerformanceSnapshot {
     let availableMemoryBytes: UInt64
     let wiredMemoryBytes: UInt64
     let compressedMemoryBytes: UInt64
+    let swapUsedBytes: UInt64
+    let swapTotalBytes: UInt64
     let bytesReceivedPerSecond: Double
     let bytesSentPerSecond: Double
     let totalBytesReceived: UInt64
     let totalBytesSent: UInt64
+    let diskBytesPerSecond: Double
+    let totalDiskBytesTransferred: UInt64
     let processCount: Int
     let threadCount: Int
     let logicalProcessorCount: Int
@@ -46,6 +50,11 @@ struct PerformanceSnapshot {
         return (Double(usedMemoryBytes) / Double(totalMemoryBytes)) * 100
     }
 
+    var swapUsagePercent: Double {
+        guard swapTotalBytes > 0 else { return 0 }
+        return (Double(swapUsedBytes) / Double(swapTotalBytes)) * 100
+    }
+
     static let empty = PerformanceSnapshot(
         cpuUsagePercent: 0,
         usedMemoryBytes: 0,
@@ -53,10 +62,14 @@ struct PerformanceSnapshot {
         availableMemoryBytes: 0,
         wiredMemoryBytes: 0,
         compressedMemoryBytes: 0,
+        swapUsedBytes: 0,
+        swapTotalBytes: 0,
         bytesReceivedPerSecond: 0,
         bytesSentPerSecond: 0,
         totalBytesReceived: 0,
         totalBytesSent: 0,
+        diskBytesPerSecond: 0,
+        totalDiskBytesTransferred: 0,
         processCount: 0,
         threadCount: 0,
         logicalProcessorCount: 0,
@@ -87,6 +100,7 @@ enum PerformanceMetricKind: String, CaseIterable, Identifiable {
     case cpu = "CPU"
     case memory = "Memory"
     case network = "Network"
+    case disk = "Disk"
 
     var id: String { rawValue }
 }

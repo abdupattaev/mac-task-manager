@@ -79,6 +79,7 @@ struct ContentView: View {
 
 struct SettingsView: View {
     @EnvironmentObject private var monitor: MonitorStore
+    @AppStorage("showMenuBarExtra") private var showMenuBarExtra = true
 
     var body: some View {
         Form {
@@ -92,6 +93,7 @@ struct SettingsView: View {
             }
 
             Toggle("Show background processes by default", isOn: $monitor.showBackgroundProcesses)
+            Toggle("Show menu bar monitor", isOn: $showMenuBarExtra)
 
             if let error = monitor.samplingError {
                 Text(error)

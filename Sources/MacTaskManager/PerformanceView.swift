@@ -13,8 +13,8 @@ struct PerformanceView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.96, green: 0.98, blue: 1.0),
-                    Color(nsColor: .windowBackgroundColor),
+                    Color(red: 0.95, green: 0.97, blue: 1.0),
+                    Color(red: 0.99, green: 0.995, blue: 1.0),
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -41,9 +41,10 @@ struct PerformanceView: View {
                 .buttonStyle(.plain)
             }
 
+            topAppPanel
             Spacer()
         }
-        .frame(width: 300)
+        .frame(width: 320)
     }
 
     private var detailPanel: some View {
@@ -63,6 +64,43 @@ struct PerformanceView: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var topAppPanel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Highest Usage App")
+                .font(.headline)
+
+            if let app = monitor.hottestProcess {
+                HStack(spacing: 12) {
+                    if let icon = app.icon {
+                        Image(nsImage: icon)
+                            .resizable()
+                            .frame(width: 26, height: 26)
+                    } else {
+                        Image(systemName: "app.fill")
+                            .frame(width: 26, height: 26)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(app.name)
+                            .font(.headline)
+                            .lineLimit(1)
+                        Text("CPU \(TaskFormatter.cpu(app.cpuPercent)) • RAM \(TaskFormatter.bytes(app.memoryBytes))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+            } else {
+                Text("Waiting for process data")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(16)
+        .background(TaskPanelBackground())
     }
 
     private var chartCard: some View {
@@ -111,11 +149,19 @@ struct PerformanceView: View {
             )
         case .network:
             DualSeriesChart(
-                receiveHistory: monitor.networkReceiveHistory,
-                sendHistory: monitor.networkSendHistory,
-                receiveColor: .orange,
-                sendColor: .pink,
+                primaryHistory: monitor.networkReceiveHistory,
+                secondaryHistory: monitor.networkSendHistory,
+                primaryColor: .orange,
+                secondaryColor: .pink,
+                primaryLabel: "Download",
+                secondaryLabel: "Upload",
                 yDomainUpperBound: maxNetworkValue
+            )
+        case .disk:
+            SingleSeriesChart(
+                history: monitor.diskHistory,
+                accent: .purple,
+                yDomain: 0...maxDiskValue
             )
         }
     }
@@ -140,16 +186,25 @@ struct PerformanceView: View {
                     statItem(title: "Total", value: TaskFormatter.bytes(monitor.performance.totalMemoryBytes))
                     statItem(title: "Wired", value: TaskFormatter.bytes(monitor.performance.wiredMemoryBytes))
                     statItem(title: "Compressed", value: TaskFormatter.bytes(monitor.performance.compressedMemoryBytes))
+                    statItem(title: "Swap used", value: TaskFormatter.bytes(monitor.performance.swapUsedBytes))
+                    statItem(title: "Swap total", value: TaskFormatter.bytes(monitor.performance.swapTotalBytes))
                     statItem(title: "Usage", value: TaskFormatter.percent(monitor.performance.memoryUsagePercent))
+                    statItem(title: "Swap usage", value: TaskFormatter.percent(monitor.performance.swapUsagePercent))
                 }
             case .network:
                 statsGrid(columns: 3) {
-                    statItem(title: "Receive", value: TaskFormatter.rate(monitor.performance.bytesReceivedPerSecond))
-                    statItem(title: "Send", value: TaskFormatter.rate(monitor.performance.bytesSentPerSecond))
+                    statItem(title: "Download", value: TaskFormatter.rate(monitor.performance.bytesReceivedPerSecond))
+                    statItem(title: "Upload", value: TaskFormatter.rate(monitor.performance.bytesSentPerSecond))
                     statItem(title: "Total throughput", value: TaskFormatter.rate(monitor.performance.bytesReceivedPerSecond + monitor.performance.bytesSentPerSecond))
                     statItem(title: "Total received", value: TaskFormatter.bytes(monitor.performance.totalBytesReceived))
                     statItem(title: "Total sent", value: TaskFormatter.bytes(monitor.performance.totalBytesSent))
                     statItem(title: "Monitored processes", value: "\(monitor.performance.processCount)")
+                }
+            case .disk:
+                statsGrid(columns: 3) {
+                    statItem(title: "Throughput", value: TaskFormatter.megabytesPerSecond(monitor.performance.diskBytesPerSecond))
+                    statItem(title: "Total transferred", value: TaskFormatter.bytes(monitor.performance.totalDiskBytesTransferred))
+                    statItem(title: "Observed interval", value: "60 seconds")
                 }
             }
         }
@@ -164,7 +219,9 @@ struct PerformanceView: View {
         case .memory:
             return "\(TaskFormatter.gigabytes(monitor.performance.totalMemoryBytes)) installed"
         case .network:
-            return "Receive and send throughput"
+            return "Download and upload throughput"
+        case .disk:
+            return "Storage throughput"
         }
     }
 
@@ -175,7 +232,9 @@ struct PerformanceView: View {
         case .memory:
             return "% Memory in use"
         case .network:
-            return "Throughput"
+            return "MB/s"
+        case .disk:
+            return "Disk throughput"
         }
     }
 
@@ -184,7 +243,9 @@ struct PerformanceView: View {
         case .cpu, .memory:
             return "100%"
         case .network:
-            return TaskFormatter.rate(maxNetworkValue)
+            return TaskFormatter.megabytesPerSecond(maxNetworkValue)
+        case .disk:
+            return TaskFormatter.megabytesPerSecond(maxDiskValue)
         }
     }
 
@@ -196,12 +257,18 @@ struct PerformanceView: View {
             return monitor.memoryHistory
         case .network:
             return monitor.networkCombinedHistory
+        case .disk:
+            return monitor.diskHistory
         }
     }
 
     private var maxNetworkValue: Double {
         let values = monitor.networkReceiveHistory.map(\.value) + monitor.networkSendHistory.map(\.value)
         return max((values.max() ?? 1) * 1.2, 1)
+    }
+
+    private var maxDiskValue: Double {
+        max((monitor.diskHistory.map(\.value).max() ?? 1) * 1.2, 1)
     }
 
     private func statsGrid(columns: Int, @ViewBuilder content: () -> some View) -> some View {
@@ -277,7 +344,9 @@ private struct PerformanceSidebarCard: View {
         case .memory:
             return "\(TaskFormatter.gigabytes(performance.usedMemoryBytes)) / \(TaskFormatter.gigabytes(performance.totalMemoryBytes))"
         case .network:
-            return "R \(TaskFormatter.rate(performance.bytesReceivedPerSecond))"
+            return "D \(TaskFormatter.rate(performance.bytesReceivedPerSecond))"
+        case .disk:
+            return TaskFormatter.megabytesPerSecond(performance.diskBytesPerSecond)
         }
     }
 
@@ -286,9 +355,11 @@ private struct PerformanceSidebarCard: View {
         case .cpu:
             return TaskFormatter.hertz(performance.cpuBaseFrequencyHz)
         case .memory:
-            return TaskFormatter.percent(performance.memoryUsagePercent)
+            return "Swap \(TaskFormatter.percent(performance.swapUsagePercent))"
         case .network:
-            return "S \(TaskFormatter.rate(performance.bytesSentPerSecond))"
+            return "U \(TaskFormatter.rate(performance.bytesSentPerSecond))"
+        case .disk:
+            return TaskFormatter.bytes(performance.totalDiskBytesTransferred)
         }
     }
 
@@ -300,6 +371,8 @@ private struct PerformanceSidebarCard: View {
             return .green
         case .network:
             return .orange
+        case .disk:
+            return .purple
         }
     }
 
@@ -307,13 +380,13 @@ private struct PerformanceSidebarCard: View {
         switch metric {
         case .cpu, .memory:
             return 100
-        case .network:
+        case .network, .disk:
             return max(history.map(\.value).max() ?? 1, 1)
         }
     }
 }
 
-private struct SingleSeriesChart: View {
+struct SingleSeriesChart: View {
     let history: [MetricPoint]
     let accent: Color
     let yDomain: ClosedRange<Double>
@@ -350,36 +423,38 @@ private struct SingleSeriesChart: View {
     }
 }
 
-private struct DualSeriesChart: View {
-    let receiveHistory: [MetricPoint]
-    let sendHistory: [MetricPoint]
-    let receiveColor: Color
-    let sendColor: Color
+struct DualSeriesChart: View {
+    let primaryHistory: [MetricPoint]
+    let secondaryHistory: [MetricPoint]
+    let primaryColor: Color
+    let secondaryColor: Color
+    let primaryLabel: String
+    let secondaryLabel: String
     let yDomainUpperBound: Double
 
     var body: some View {
         Chart {
-            ForEach(receiveHistory) { point in
+            ForEach(primaryHistory) { point in
                 AreaMark(
                     x: .value("Time", point.timestamp),
-                    y: .value("Receive", point.value)
+                    y: .value(primaryLabel, point.value)
                 )
-                .foregroundStyle(receiveColor.opacity(0.15))
+                .foregroundStyle(primaryColor.opacity(0.15))
 
                 LineMark(
                     x: .value("Time", point.timestamp),
-                    y: .value("Receive", point.value)
+                    y: .value(primaryLabel, point.value)
                 )
-                .foregroundStyle(receiveColor)
+                .foregroundStyle(primaryColor)
                 .lineStyle(StrokeStyle(lineWidth: 2))
             }
 
-            ForEach(sendHistory) { point in
+            ForEach(secondaryHistory) { point in
                 LineMark(
                     x: .value("Time", point.timestamp),
-                    y: .value("Send", point.value)
+                    y: .value(secondaryLabel, point.value)
                 )
-                .foregroundStyle(sendColor)
+                .foregroundStyle(secondaryColor)
                 .lineStyle(StrokeStyle(lineWidth: 2))
             }
         }
@@ -397,8 +472,8 @@ private struct DualSeriesChart: View {
         }
         .chartLegend(position: .top, alignment: .leading) {
             HStack(spacing: 18) {
-                legendItem(color: receiveColor, label: "Receive")
-                legendItem(color: sendColor, label: "Send")
+                legendItem(color: primaryColor, label: primaryLabel)
+                legendItem(color: secondaryColor, label: secondaryLabel)
             }
         }
         .chartYScale(domain: 0...yDomainUpperBound)

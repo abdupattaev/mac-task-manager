@@ -2,7 +2,7 @@
 
 A native macOS Task Manager alternative built with SwiftUI and Swift Charts.
 
-It brings a Windows Task Manager-inspired workflow to macOS with a cleaner live process list, sortable CPU and memory usage, and a dedicated Performance view with 60-second charts.
+It brings a Windows Task Manager-inspired workflow to macOS with a cleaner live process list, sortable CPU and memory usage, a dedicated Performance view with 60-second charts, and a native menu bar monitor near the system status area.
 
 ## Highlights
 
@@ -11,13 +11,16 @@ It brings a Windows Task Manager-inspired workflow to macOS with a cleaner live 
 - Fast filtering by app name, bundle ID, or PID
 - Clickable column sorting to find the heaviest processes quickly
 - Performance dashboard with 60-second history charts
-- CPU, memory, and network detail panels
+- CPU, memory, swap, network, and disk detail panels
+- Native menu bar monitor with a live popover dashboard
+- Highest-usage app summary so the hottest process is always visible
 - Local-only monitoring with no external services
 
 ## Screens
 
 - `Processes`: sortable live usage table with top CPU, RAM, and network summaries
-- `Performance`: Task Manager-style CPU, memory, and network graphs with supporting stats
+- `Performance`: Task Manager-style CPU, memory, network, and disk graphs with supporting stats
+- `Menu Bar Monitor`: compact status view with charts for CPU, memory, network, and disk
 
 ## Why This Project Exists
 
@@ -70,7 +73,8 @@ Open `Package.swift` in Xcode and run the app directly.
 - Per-process CPU and memory usage are collected through `libproc`
 - System CPU and VM statistics are sampled from Mach host APIs
 - System and per-process network activity are sampled using built-in macOS tooling and interfaces
-- The Performance tab stores a rolling 60-second history for chart rendering
+- Disk throughput is derived from macOS `iostat` counters
+- The Performance tab and menu bar popover store rolling 60-second histories for chart rendering
 
 ## Limitations
 
@@ -80,11 +84,10 @@ Open `Package.swift` in Xcode and run the app directly.
 
 ## Roadmap
 
-- Disk activity graphs
 - GPU usage support where practical
 - Better process actions and detail views
 - Exportable diagnostics snapshots
-- Optional menu bar mini monitor
+- Menu bar customization options
 
 ## Contributing
 
