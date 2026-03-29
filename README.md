@@ -44,7 +44,7 @@ This project is designed to make that transition easier by offering:
 ## Getting Started
 
 ```bash
-git clone https://github.com/sarvarbekabdupattoyev/mac-task-manager.git
+git clone https://github.com/abdupattaev/mac-task-manager.git
 cd mac-task-manager
 ```
 
